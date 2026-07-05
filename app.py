@@ -1,12 +1,14 @@
 """
-AI Mathematical Chatbot
-------------------------
-A Streamlit app that solves arithmetic, algebra, and calculus problems
-with step-by-step explanations, using SymPy for symbolic computation.
+AI Mathematical Chatbot — Chat Interface
+------------------------------------------
+A ChatGPT-style conversational math solver. Type a problem in natural
+language / math notation, and it detects the type (arithmetic, equation,
+derivative, integral) automatically and responds with step-by-step working.
 
-Run with: streamlit run app.py
+Run with: streamlit run chat_app.py
 """
 
+import re
 import streamlit as st
 import sympy as sp
 from sympy.parsing.sympy_parser import (
@@ -21,157 +23,174 @@ TRANSFORMATIONS = standard_transformations + (
     convert_xor,
 )
 
-x, y, z = sp.symbols("x y z")
+x = sp.symbols("x")
 
 
 def parse_input(expr_str: str):
-    """Parse a user-typed math expression into a SymPy expression."""
     return parse_expr(expr_str, transformations=TRANSFORMATIONS)
+
+
+def detect_intent(query: str) -> str:
+    """Guess what kind of math problem this is, from natural-language phrasing."""
+    q = query.lower().strip()
+
+    if any(word in q for word in ["differentiate", "derivative", "d/dx"]):
+        return "derivative"
+    if any(word in q for word in ["integrate", "integral", "∫"]):
+        return "integral"
+    if "=" in query or any(word in q for word in ["solve", "find x", "equation"]):
+        return "equation"
+    return "arithmetic"
+
+
+def extract_expression(query: str, intent: str) -> str:
+    """Extract the raw math expression from a natural-language query,
+    using explicit patterns per intent rather than blindly stripping words
+    (blind word-stripping breaks on phrasings like 'please solve for x in ...')."""
+    q = query.strip()
+
+    # Strip common leading filler words first
+    q = re.sub(r"^(can you|could you|please|kindly)\s+", "", q, flags=re.IGNORECASE).strip()
+
+    patterns = {
+        "derivative": [
+            r"find the derivative of\s+(.+)",
+            r"derivative of\s+(.+)",
+            r"differentiate\s+(.+)",
+            r"d/dx of\s+(.+)",
+            r"d/dx\s+(.+)",
+        ],
+        "integral": [
+            r"find the integral of\s+(.+)",
+            r"integral of\s+(.+)",
+            r"integrate\s+(.+)",
+        ],
+        "equation": [
+            r"solve for x in\s+(.+)",
+            r"solve for x\s+(.+)",
+            r"find x in\s+(.+)",
+            r"find x for\s+(.+)",
+            r"solve\s+(.+)",
+        ],
+        "arithmetic": [
+            r"what is\s+(.+)",
+            r"calculate\s+(.+)",
+            r"evaluate\s+(.+)",
+        ],
+    }
+
+    for pattern in patterns.get(intent, []):
+        match = re.search(pattern, q, flags=re.IGNORECASE)
+        if match:
+            return match.group(1).strip(" ?.")
+
+    # No template matched — assume the whole (filler-stripped) query is the expression
+    return q.strip(" ?.")
 
 
 def solve_arithmetic(expr_str: str):
     expr = parse_input(expr_str)
     result = sp.nsimplify(expr)
-    steps = [
-        f"Original expression: {expr_str}",
-        f"Simplified/evaluated: {sp.N(result, 10)}",
-    ]
+    steps = [f"Evaluating **{expr_str}**", f"= {sp.N(result, 10)}"]
     return result, steps
 
 
-def solve_equation(expr_str: str, symbol=x):
-    """Solve an equation of the form 'expr = 0' or 'lhs = rhs'."""
+def solve_equation(expr_str: str):
     if "=" in expr_str:
         lhs_str, rhs_str = expr_str.split("=", 1)
         lhs, rhs = parse_input(lhs_str), parse_input(rhs_str)
         eq_expr = sp.Eq(lhs, rhs)
-        equation = sp.simplify(lhs - rhs)
+        rearranged = sp.simplify(lhs - rhs)
     else:
         eq_expr = sp.Eq(parse_input(expr_str), 0)
-        equation = parse_input(expr_str)
+        rearranged = parse_input(expr_str)
 
-    solutions = sp.solve(eq_expr, symbol)
+    solutions = sp.solve(eq_expr, x)
     steps = [
-        f"Equation: {sp.pretty(eq_expr)}",
-        f"Rearranged to: {sp.simplify(equation)} = 0",
-        f"Solving for {symbol}...",
-        f"Solution(s): {solutions}",
+        f"Equation: **{eq_expr}**",
+        f"Rearranged: **{rearranged} = 0**",
+        f"Solving for x...",
+        f"**Solution(s): {solutions}**",
     ]
     return solutions, steps
 
 
-def solve_derivative(expr_str: str, symbol=x):
+def solve_derivative(expr_str: str):
     expr = parse_input(expr_str)
-    derivative = sp.diff(expr, symbol)
-    simplified = sp.simplify(derivative)
+    derivative = sp.simplify(sp.diff(expr, x))
     steps = [
-        f"f({symbol}) = {expr}",
-        f"Applying differentiation rules with respect to {symbol}...",
-        f"f'({symbol}) = {simplified}",
+        f"f(x) = **{expr}**",
+        "Differentiating with respect to x...",
+        f"**f'(x) = {derivative}**",
     ]
-    return simplified, steps
+    return derivative, steps
 
 
-def solve_integral(expr_str: str, symbol=x, definite=None):
+def solve_integral(expr_str: str):
     expr = parse_input(expr_str)
-    if definite:
-        lower, upper = definite
-        result = sp.integrate(expr, (symbol, lower, upper))
-        steps = [
-            f"∫ {expr} d{symbol} from {lower} to {upper}",
-            "Finding the antiderivative...",
-            f"Evaluating at bounds [{lower}, {upper}]...",
-            f"Result: {sp.simplify(result)}",
-        ]
-    else:
-        result = sp.integrate(expr, symbol)
-        steps = [
-            f"∫ {expr} d{symbol}",
-            "Finding the antiderivative...",
-            f"Result: {sp.simplify(result)} + C",
-        ]
+    result = sp.integrate(expr, x)
+    steps = [
+        f"∫ **{expr}** dx",
+        "Finding the antiderivative...",
+        f"**Result: {sp.simplify(result)} + C**",
+    ]
     return result, steps
 
 
-def add_to_history(problem_type: str, query: str, result):
-    if "history" not in st.session_state:
-        st.session_state.history = []
-    st.session_state.history.insert(
-        0, {"type": problem_type, "query": query, "result": str(result)}
-    )
-    st.session_state.history = st.session_state.history[:20]  # keep last 20
+def solve(query: str):
+    """Route a natural-language query to the right solver and return a chat-style reply."""
+    intent = detect_intent(query)
+    expr_str = extract_expression(query, intent)
+
+    try:
+        if intent == "derivative":
+            _, steps = solve_derivative(expr_str)
+        elif intent == "integral":
+            _, steps = solve_integral(expr_str)
+        elif intent == "equation":
+            _, steps = solve_equation(expr_str)
+        else:
+            _, steps = solve_arithmetic(expr_str)
+        return "\n\n".join(steps)
+    except Exception:
+        return (
+            "I couldn't quite parse that. Try something like:\n"
+            "- `(3 + 5) * 2 / 4`\n"
+            "- `solve x**2 - 5*x + 6 = 0`\n"
+            "- `differentiate x**3 + 2*x**2 - x`\n"
+            "- `integrate x**2 + 3*x`"
+        )
 
 
 def main():
-    st.set_page_config(page_title="AI Mathematical Chatbot", page_icon="🧮")
+    st.set_page_config(page_title="AI Math Chatbot", page_icon="🧮")
     st.title("🧮 AI Mathematical Chatbot")
-    st.caption("Arithmetic, algebra, and calculus — with step-by-step working.")
+    st.caption("Chat with me about arithmetic, algebra, derivatives, and integrals.")
 
-    problem_type = st.selectbox(
-        "Problem type",
-        ["Arithmetic", "Solve equation (algebra)", "Derivative", "Definite/Indefinite Integral"],
-    )
+    if "messages" not in st.session_state:
+        st.session_state.messages = [
+            {
+                "role": "assistant",
+                "content": (
+                    "Hi! I can solve arithmetic, algebra, derivatives, and integrals. "
+                    "Try: `solve x**2 - 5*x + 6 = 0` or `differentiate x**3 + 2*x`."
+                ),
+            }
+        ]
 
-    if problem_type == "Arithmetic":
-        expr_str = st.text_input("Enter an expression", placeholder="e.g. (3 + 5) * 2 / 4")
-        if st.button("Solve") and expr_str:
-            try:
-                result, steps = solve_arithmetic(expr_str)
-                for s in steps:
-                    st.write(s)
-                st.success(f"Answer: {result}")
-                add_to_history("Arithmetic", expr_str, result)
-            except Exception as e:
-                st.error(f"Couldn't parse that expression: {e}")
+    for msg in st.session_state.messages:
+        with st.chat_message(msg["role"]):
+            st.markdown(msg["content"])
 
-    elif problem_type == "Solve equation (algebra)":
-        expr_str = st.text_input("Enter an equation", placeholder="e.g. x**2 - 5*x + 6 = 0")
-        if st.button("Solve") and expr_str:
-            try:
-                result, steps = solve_equation(expr_str)
-                for s in steps:
-                    st.write(s)
-                st.success(f"Answer: {result}")
-                add_to_history("Equation", expr_str, result)
-            except Exception as e:
-                st.error(f"Couldn't solve that equation: {e}")
+    if prompt := st.chat_input("Type a math problem..."):
+        st.session_state.messages.append({"role": "user", "content": prompt})
+        with st.chat_message("user"):
+            st.markdown(prompt)
 
-    elif problem_type == "Derivative":
-        expr_str = st.text_input("Enter a function of x", placeholder="e.g. x**3 + 2*x**2 - x")
-        if st.button("Differentiate") and expr_str:
-            try:
-                result, steps = solve_derivative(expr_str)
-                for s in steps:
-                    st.write(s)
-                st.success(f"Derivative: {result}")
-                add_to_history("Derivative", expr_str, result)
-            except Exception as e:
-                st.error(f"Couldn't differentiate that: {e}")
-
-    elif problem_type == "Definite/Indefinite Integral":
-        expr_str = st.text_input("Enter a function of x", placeholder="e.g. x**2 + 3*x")
-        col1, col2 = st.columns(2)
-        with col1:
-            lower = st.text_input("Lower bound (optional)", placeholder="e.g. 0")
-        with col2:
-            upper = st.text_input("Upper bound (optional)", placeholder="e.g. 1")
-        if st.button("Integrate") and expr_str:
-            try:
-                definite = (lower, upper) if lower and upper else None
-                result, steps = solve_integral(expr_str, definite=definite)
-                for s in steps:
-                    st.write(s)
-                st.success(f"Result: {result}")
-                add_to_history("Integral", expr_str, result)
-            except Exception as e:
-                st.error(f"Couldn't integrate that: {e}")
-
-    # History panel — shows the last 20 solved problems this session
-    if st.session_state.get("history"):
-        st.divider()
-        st.subheader("Recent history")
-        for item in st.session_state.history:
-            st.write(f"**[{item['type']}]** {item['query']} → {item['result']}")
+        response = solve(prompt)
+        st.session_state.messages.append({"role": "assistant", "content": response})
+        with st.chat_message("assistant"):
+            st.markdown(response)
 
 
 if __name__ == "__main__":

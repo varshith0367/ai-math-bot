@@ -1,22 +1,21 @@
 # AI Mathematical Chatbot
 
-A Streamlit app that solves arithmetic, algebra, and calculus problems with step-by-step working, powered by SymPy.
+A ChatGPT-style conversational math solver built with Streamlit and SymPy. Type a problem in plain language or math notation, and it detects whether it's arithmetic, an equation, a derivative, or an integral — then responds with step-by-step working in a chat interface.
 
-Originally built for a college-level hackathon; this version cleans up the core logic and adds a session history panel.
+Originally built for a college-level hackathon; this version adds a natural-language chat UI (instead of a dropdown/form) plus a session history panel.
 
 ## Features
 
-- **Arithmetic** — evaluates expressions with full working shown.
-- **Algebra** — solves equations (linear, quadratic, etc.) for `x`, showing rearrangement and solution steps.
-- **Derivatives** — differentiates functions of `x` step by step.
-- **Integrals** — computes definite and indefinite integrals.
-- **History** — keeps a running log of the last 20 problems solved in the session.
+- **Chat interface** — type problems naturally, get responses as chat messages (built with Streamlit's `st.chat_message` / `st.chat_input`)
+- **Automatic intent detection** — figures out if you're asking for arithmetic, an equation solve, a derivative, or an integral, from phrasing like "solve...", "differentiate...", "integrate..."
+- **Step-by-step working** shown for every answer
+- **Handles varied phrasing** — e.g. "find the derivative of...", "please solve for x in...", "what is...", not just bare expressions
 
 ## Tech stack
 
 - Python
 - [SymPy](https://www.sympy.org/) for symbolic math
-- [Streamlit](https://streamlit.io/) for the UI
+- [Streamlit](https://streamlit.io/) for the chat UI
 
 ## Running locally
 
@@ -27,15 +26,21 @@ streamlit run app.py
 
 Then open the local URL Streamlit prints (usually `http://localhost:8501`).
 
+A classic dropdown-based version (select problem type, then enter expression) is also included as `classic_app.py`:
+```bash
+streamlit run classic_app.py
+```
+
 ## Example inputs
 
-| Type | Example |
-|---|---|
-| Arithmetic | `(3 + 5) * 2 / 4` |
-| Equation | `x**2 - 5*x + 6 = 0` |
-| Derivative | `x**3 + 2*x**2 - x` |
-| Integral | `x**2 + 3*x` (with optional bounds `0` to `1`) |
+- `(3 + 5) * 2 / 4`
+- `solve x**2 - 5*x + 6 = 0`
+- `differentiate x**3 + 2*x**2 - x`
+- `integrate x**2 + 3*x`
+- `find the derivative of sin(x) + x**2`
+- `please solve for x in x**2 - 9 = 0`
 
 ## Notes
 
-This is a personal/academic project, not a production system — expression parsing is handled by SymPy's parser, so inputs must be written in Python-like math syntax (e.g. `x**2` for x², `*` for multiplication).
+This is a personal/academic project, not a production system — expression parsing is handled by SymPy's parser, so the underlying math notation must be Python-like (e.g. `x**2` for x², `*` for multiplication), even though the surrounding phrasing can be natural language.
+
